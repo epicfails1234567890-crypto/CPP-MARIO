@@ -1,0 +1,657 @@
+#include <SFML/Graphics.hpp>
+#include <vector>
+#include <iostream>
+#include <tuple>
+#include <cmath>
+#include <algorithm>
+
+enum class Modo { EDITAR, JUGAR };
+enum class Herramienta { MARIO, RECT_SUELO, RECT_BLOCK, META };
+
+int main() {
+    sf::RenderWindow window(sf::VideoMode({ 800, 600 }), "Super Manek Maker 3.");
+    window.setFramerateLimit(60);
+
+    float mundoAncho = 2400;
+    float mundoAlto = 600;
+
+    sf::View vistaMundo(sf::FloatRect({ 0.f, 0.f }, { 800.f, 600.f }));
+    vistaMundo.setCenter({ 400, 300 });
+    sf::View vistaUI = window.getDefaultView();
+
+    float tamBloque = 40;
+    float tamChico = tamBloque / 3.f;
+
+    sf::Font fuente;
+    bool tieneFuente = false;
+    if (fuente.openFromFile("arial.ttf")) tieneFuente = true;
+    else if (fuente.openFromFile("C:/Windows/Fonts/arial.ttf")) tieneFuente = true;
+    else if (fuente.openFromFile("C:/Windows/Fonts/Arial.ttf")) tieneFuente = true;
+
+    sf::Color colorFondo(92, 148, 252);
+
+    sf::VertexArray rejillaChica(sf::PrimitiveType::Lines);
+    sf::Color colorChica(255, 255, 255, 50);
+    for (float x = 0; x <= mundoAncho; x += tamChico) {
+        rejillaChica.append(sf::Vertex({ x, 0 }, colorChica));
+        rejillaChica.append(sf::Vertex({ x, mundoAlto }, colorChica));
+    }
+    for (float y = 0; y <= mundoAlto; y += tamChico) {
+        rejillaChica.append(sf::Vertex({ 0, y }, colorChica));
+        rejillaChica.append(sf::Vertex({ mundoAncho, y }, colorChica));
+    }
+    std::vector<sf::RectangleShape> rejillaGorda;
+    sf::Color colorGorda(255, 255, 255, 180);
+    float grosor = 3.f;
+    for (float x = 0; x <= mundoAncho; x += tamBloque) {
+        sf::RectangleShape linea({ grosor, mundoAlto });
+        linea.setPosition({ x - grosor / 2, 0 });
+        linea.setFillColor(colorGorda);
+        rejillaGorda.push_back(linea);
+    }
+    for (float y = 0; y <= mundoAlto; y += tamBloque) {
+        sf::RectangleShape linea({ mundoAncho, grosor });
+        linea.setPosition({ 0, y - grosor / 2 });
+        linea.setFillColor(colorGorda);
+        rejillaGorda.push_back(linea);
+    }
+
+    sf::Texture texturaSuelo;
+    if (!texturaSuelo.loadFromFile("ground.png")) {
+        sf::Image img({ 80, 80 }, sf::Color(139, 69, 19));
+        texturaSuelo.loadFromImage(img);
+    }
+    sf::Texture texturaBlock;
+    if (!texturaBlock.loadFromFile("block.png")) {
+        sf::Image img({ 80, 80 }, sf::Color(255, 180, 180));
+        texturaBlock.loadFromImage(img);
+    }
+
+    std::vector<sf::Texture> frames;
+    for (int i = 1; i <= 2; i++) {
+        sf::Texture tex;
+        if (!tex.loadFromFile("manek" + std::to_string(i) + "small.png")) {
+            sf::Color col = (i == 1) ? sf::Color::Red : sf::Color::Blue;
+            sf::Image img({ 100, 100 }, sf::Color::White);
+            for (unsigned int x = 20; x < 80; x++) {
+                for (unsigned int y = 0; y < 100; y++) img.setPixel({ x, y }, col);
+            }
+            for (unsigned int x = 30; x < 70; x++) {
+                for (unsigned int y = 0; y < 30; y++) img.setPixel({ x, y }, sf::Color(255, 220, 180));
+            }
+            tex.loadFromImage(img);
+        }
+        else {
+            sf::Image img = tex.copyToImage();
+            img.createMaskFromColor(sf::Color::White);
+            tex.loadFromImage(img);
+        }
+        frames.push_back(std::move(tex));
+    }
+
+    Modo modo = Modo::EDITAR;
+    Herramienta herramienta = Herramienta::RECT_SUELO;
+
+    sf::Color colorLadrillo(165, 82, 40);
+    sf::Color colorBordeLadrillo(90, 40, 10);
+    sf::Color colorBordeArriba(232, 200, 140);
+
+    auto hacerBoton = [&](float x, float y, float w, float h, std::string texto) {
+        sf::RectangleShape b({ w, h });
+        b.setPosition({ x, y });
+        b.setFillColor(colorLadrillo);
+        b.setOutlineColor(colorBordeLadrillo);
+        b.setOutlineThickness(3);
+        sf::RectangleShape top({ w, 10 });
+        top.setPosition({ x, y });
+        top.setFillColor(colorBordeArriba);
+        sf::VertexArray rayas(sf::PrimitiveType::Lines);
+        for (float rx = x + w / 2.f; rx < x + w; rx += w / 2.f) {
+            rayas.append(sf::Vertex({ rx, y + 10 }, colorBordeLadrillo));
+            rayas.append(sf::Vertex({ rx, y + h }, colorBordeLadrillo));
+        }
+        sf::Text t(fuente, texto, 18);
+        t.setFillColor(sf::Color::White);
+        t.setOutlineColor(sf::Color(60, 25, 5));
+        t.setOutlineThickness(2);
+        auto tb = t.getLocalBounds();
+        t.setOrigin({ tb.size.x / 2.f, tb.size.y / 2.f });
+        t.setPosition({ x + w / 2.f, y + h / 2.f + 3 });
+        return std::tuple<sf::RectangleShape, sf::RectangleShape, sf::VertexArray, sf::Text>(b, top, rayas, t);
+        };
+
+    auto [botonJugar, topJugar, rayasJugar, textoJugar] = hacerBoton(620, 10, 160, 50, "JUGAR");
+    auto [botonMario, topMario, rayasMario, textoMario] = hacerBoton(10, 10, 60, 50, "");
+    auto [botonRectSuelo, topRectSuelo, rayasRectSuelo, textoRectSuelo] = hacerBoton(80, 10, 60, 50, "");
+    auto [botonRectBlock, topRectBlock, rayasRectBlock, textoRectBlock] = hacerBoton(150, 10, 60, 50, "");
+    auto [botonMeta, topMeta, rayasMeta, textoMeta] = hacerBoton(220, 10, 60, 50, "");
+
+    sf::Sprite iconoManek(frames[0]);
+    {
+        auto s = frames[0].getSize();
+        float escala = 36.f / (float)s.y;
+        float ancho = s.x * escala;
+        iconoManek.setScale({ escala, escala });
+        iconoManek.setPosition({ 10 + (60 - ancho) / 2.f, 10 + 12 });
+    }
+    sf::RectangleShape iconoRectSuelo;
+    {
+        iconoRectSuelo.setSize({ 36, 28 });
+        iconoRectSuelo.setPosition({ 80 + 12, 10 + 15 });
+        iconoRectSuelo.setFillColor(sf::Color(139, 69, 19, 180));
+        iconoRectSuelo.setOutlineColor(sf::Color::White);
+        iconoRectSuelo.setOutlineThickness(3);
+    }
+    sf::Sprite iconoBlock(texturaBlock);
+    {
+        auto s = texturaBlock.getSize();
+        iconoBlock.setScale({ 36.f / s.x, 28.f / s.y });
+        iconoBlock.setPosition({ 150 + 12, 10 + 15 });
+    }
+
+    // --- META GRANDE EN EL JUEGO: flagpole.png ---
+    sf::Texture texturaMeta;
+    if (!texturaMeta.loadFromFile("flagpole.png")) {
+        sf::Image img({ 20, 160 }, sf::Color::Green);
+        texturaMeta.loadFromImage(img);
+    }
+    sf::Sprite metaSprite(texturaMeta);
+    // ALINEADO: 2300 es centro de bloque, 520 es justo el tope del piso
+    sf::Vector2f posMeta = { mundoAncho - 100, 520 };
+    bool ganado = false;
+
+    auto actualizarMetaVisual = [&]() {
+        auto s = texturaMeta.getSize();
+        float escala = tamBloque / (float)s.x;
+        metaSprite.setScale({ escala, escala });
+        auto b = metaSprite.getLocalBounds();
+        metaSprite.setOrigin({ b.size.x / 2.f, b.size.y });
+        metaSprite.setPosition(posMeta);
+        };
+    actualizarMetaVisual();
+
+    // --- ICONO NUEVO DEL BOTON: flagpole_icon.png ---
+    sf::Texture texturaIconoMeta;
+    if (!texturaIconoMeta.loadFromFile("flagpole_icon.png")) {
+        sf::Image img({ 20, 20 }, sf::Color::Green);
+        texturaIconoMeta.loadFromImage(img);
+    }
+    else {
+        sf::Image img = texturaIconoMeta.copyToImage();
+        img.createMaskFromColor(sf::Color::White);
+        texturaIconoMeta.loadFromImage(img);
+    }
+    sf::Sprite iconoMeta(texturaIconoMeta);
+    {
+        auto s = texturaIconoMeta.getSize();
+        float escalaIcono = 32.f / (float)s.y;
+        iconoMeta.setScale({ escalaIcono, escalaIcono });
+        auto b = iconoMeta.getLocalBounds();
+        iconoMeta.setOrigin({ b.size.x / 2.f, b.size.y / 2.f });
+        iconoMeta.setPosition({ 220 + 30, 10 + 25 });
+    }
+
+    auto actualizarBotonesHerramienta = [&]() {
+        auto reset = [&](sf::RectangleShape& b, sf::RectangleShape& t) {
+            b.setOutlineColor(colorBordeLadrillo);
+            b.setOutlineThickness(3);
+            t.setFillColor(colorBordeArriba);
+            };
+        auto activo = [&](sf::RectangleShape& b, sf::RectangleShape& t) {
+            b.setOutlineColor(sf::Color::Yellow);
+            b.setOutlineThickness(5);
+            t.setFillColor(sf::Color::Yellow);
+            };
+        reset(botonMario, topMario);
+        reset(botonRectSuelo, topRectSuelo);
+        reset(botonRectBlock, topRectBlock);
+        reset(botonMeta, topMeta);
+        if (herramienta == Herramienta::MARIO) activo(botonMario, topMario);
+        else if (herramienta == Herramienta::RECT_SUELO) activo(botonRectSuelo, topRectSuelo);
+        else if (herramienta == Herramienta::RECT_BLOCK) activo(botonRectBlock, topRectBlock);
+        else activo(botonMeta, topMeta);
+        };
+    actualizarBotonesHerramienta();
+
+    std::vector<sf::Sprite> ladrillos;
+    std::vector<sf::Sprite> ladrillosBlock;
+
+    auto crearLadrillo = [&](float x, float y) {
+        sf::Sprite ladrillo(texturaSuelo);
+        ladrillo.setPosition({ x, y });
+        auto tam = texturaSuelo.getSize();
+        ladrillo.setScale({ tamBloque / tam.x, tamBloque / tam.y });
+        ladrillos.push_back(ladrillo);
+        };
+    auto crearBlock = [&](float x, float y) {
+        sf::Sprite ladrillo(texturaBlock);
+        ladrillo.setPosition({ x, y });
+        auto tam = texturaBlock.getSize();
+        ladrillo.setScale({ tamBloque / tam.x, tamBloque / tam.y });
+        ladrillosBlock.push_back(ladrillo);
+        };
+    for (float x = 0; x < 800; x += tamBloque) crearLadrillo(x, 520);
+
+    auto hayLadrilloEn = [&](float x, float y) -> bool {
+        for (auto& l : ladrillos) if (l.getPosition().x == x && l.getPosition().y == y) return true;
+        for (auto& l : ladrillosBlock) if (l.getPosition().x == x && l.getPosition().y == y) return true;
+        return false;
+        };
+
+    sf::Sprite manek(frames[0]);
+    manek.setScale({ 0.15f, 0.15f });
+    auto bounds = manek.getLocalBounds();
+    manek.setOrigin({ bounds.size.x / 2.f, bounds.size.y });
+    sf::Vector2f inicioManek = { 40, 520 };
+    manek.setPosition(inicioManek);
+
+    bool mirandoDerecha = true;
+    sf::Clock reloj;
+    bool pie = false;
+    float tiempoAcumulado = 0;
+    float velocidadY = 0;
+    float gravedad = 1800;
+    float fuerzaSalto = -800;
+    bool enSuelo = true;
+    float velocidadMov = 300;
+
+    sf::RectangleShape marcadorInicio({ tamBloque, tamBloque });
+    marcadorInicio.setFillColor(sf::Color(255, 255, 0, 80));
+    marcadorInicio.setOutlineColor(sf::Color::Yellow);
+    marcadorInicio.setOutlineThickness(3);
+
+    sf::Text textoGanaste(fuente, "NIVEL COMPLETADO!", 48);
+    textoGanaste.setFillColor(sf::Color::Yellow);
+    textoGanaste.setOutlineColor(sf::Color::Black);
+    textoGanaste.setOutlineThickness(4);
+    {
+        auto tb = textoGanaste.getLocalBounds();
+        textoGanaste.setOrigin({ tb.size.x / 2.f, tb.size.y / 2.f });
+        textoGanaste.setPosition({ 400, 250 });
+    }
+    sf::Text textoGanaste2(fuente, "Dale a EDITAR para seguir creando", 22);
+    textoGanaste2.setFillColor(sf::Color::White);
+    textoGanaste2.setOutlineColor(sf::Color::Black);
+    textoGanaste2.setOutlineThickness(3);
+    {
+        auto tb = textoGanaste2.getLocalBounds();
+        textoGanaste2.setOrigin({ tb.size.x / 2.f, tb.size.y / 2.f });
+        textoGanaste2.setPosition({ 400, 310 });
+    }
+    sf::RectangleShape fondoGanaste({ 800, 600 });
+    fondoGanaste.setFillColor(sf::Color(0, 0, 0, 120));
+
+    bool arrastrandoRect = false;
+    bool borrarConRect = false;
+    sf::Vector2f inicioRect = { 0, 0 };
+    sf::Vector2f finRect = { 0, 0 };
+    sf::RectangleShape previewRect;
+    previewRect.setFillColor(sf::Color(255, 255, 255, 100));
+    previewRect.setOutlineColor(sf::Color::Yellow);
+    previewRect.setOutlineThickness(3);
+
+    auto esRectangulo = [&]() {
+        return herramienta == Herramienta::RECT_SUELO || herramienta == Herramienta::RECT_BLOCK;
+        };
+
+    auto centrarCamaraEn = [&](float x) {
+        float cx = std::clamp(x, 400.f, mundoAncho - 400.f);
+        vistaMundo.setCenter({ cx, 300 });
+        };
+
+    while (window.isOpen()) {
+        while (auto e = window.pollEvent()) {
+            if (e->is<sf::Event::Closed>()) window.close();
+            if (e->is<sf::Event::Resized>()) {
+                vistaUI = window.getDefaultView();
+            }
+
+            if (e->is<sf::Event::MouseButtonPressed>()) {
+                auto* clic = e->getIf<sf::Event::MouseButtonPressed>();
+                sf::Vector2f posUI = window.mapPixelToCoords({ clic->position.x, clic->position.y }, vistaUI);
+                sf::Vector2f posRaton = window.mapPixelToCoords({ clic->position.x, clic->position.y }, vistaMundo);
+
+                if (botonJugar.getGlobalBounds().contains(posUI)) {
+                    if (modo == Modo::EDITAR) {
+                        modo = Modo::JUGAR;
+                        textoJugar.setString("EDITAR");
+                        manek.setPosition(inicioManek);
+                        velocidadY = 0;
+                        ganado = false;
+                        centrarCamaraEn(inicioManek.x);
+                    }
+                    else {
+                        modo = Modo::EDITAR;
+                        textoJugar.setString("JUGAR");
+                        manek.setPosition(inicioManek);
+                        velocidadY = 0;
+                        ganado = false;
+                        centrarCamaraEn(inicioManek.x);
+                    }
+                    auto tb = textoJugar.getLocalBounds();
+                    textoJugar.setOrigin({ tb.size.x / 2.f, tb.size.y / 2.f });
+                    textoJugar.setPosition({ 620 + 80, 10 + 25 + 3 });
+                }
+                if (modo == Modo::EDITAR && botonMario.getGlobalBounds().contains(posUI)) {
+                    herramienta = Herramienta::MARIO;
+                    actualizarBotonesHerramienta();
+                }
+                if (modo == Modo::EDITAR && botonRectSuelo.getGlobalBounds().contains(posUI)) {
+                    herramienta = Herramienta::RECT_SUELO;
+                    actualizarBotonesHerramienta();
+                }
+                if (modo == Modo::EDITAR && botonRectBlock.getGlobalBounds().contains(posUI)) {
+                    herramienta = Herramienta::RECT_BLOCK;
+                    actualizarBotonesHerramienta();
+                }
+                if (modo == Modo::EDITAR && botonMeta.getGlobalBounds().contains(posUI)) {
+                    herramienta = Herramienta::META;
+                    actualizarBotonesHerramienta();
+                }
+
+                if (modo == Modo::EDITAR && esRectangulo()) {
+                    bool encimaBoton = botonJugar.getGlobalBounds().contains(posUI) ||
+                        botonMario.getGlobalBounds().contains(posUI) ||
+                        botonRectSuelo.getGlobalBounds().contains(posUI) ||
+                        botonRectBlock.getGlobalBounds().contains(posUI) ||
+                        botonMeta.getGlobalBounds().contains(posUI);
+                    if (!encimaBoton) {
+                        arrastrandoRect = true;
+                        if (clic->button == sf::Mouse::Button::Left) {
+                            borrarConRect = false;
+                            previewRect.setFillColor(sf::Color(255, 255, 0, 100));
+                            previewRect.setOutlineColor(sf::Color::Yellow);
+                        }
+                        else if (clic->button == sf::Mouse::Button::Right) {
+                            borrarConRect = true;
+                            previewRect.setFillColor(sf::Color(255, 0, 0, 100));
+                            previewRect.setOutlineColor(sf::Color::Red);
+                        }
+                        else {
+                            arrastrandoRect = false;
+                        }
+                        if (arrastrandoRect) {
+                            float gx = (int)(posRaton.x / tamBloque) * tamBloque;
+                            float gy = (int)(posRaton.y / tamBloque) * tamBloque;
+                            inicioRect = { gx, gy };
+                            finRect = { gx, gy };
+                        }
+                    }
+                }
+            }
+
+            if (e->is<sf::Event::MouseButtonReleased>()) {
+                auto* clic = e->getIf<sf::Event::MouseButtonReleased>();
+                if (arrastrandoRect) {
+                    bool esIzq = (clic->button == sf::Mouse::Button::Left && !borrarConRect);
+                    bool esDer = (clic->button == sf::Mouse::Button::Right && borrarConRect);
+                    if (esIzq || esDer) {
+                        arrastrandoRect = false;
+                        float x1 = std::min(inicioRect.x, finRect.x);
+                        float x2 = std::max(inicioRect.x, finRect.x);
+                        float y1 = std::min(inicioRect.y, finRect.y);
+                        float y2 = std::max(inicioRect.y, finRect.y);
+                        if (!borrarConRect) {
+                            for (float x = x1; x <= x2; x += tamBloque) {
+                                for (float y = y1; y <= y2; y += tamBloque) {
+                                    if (!hayLadrilloEn(x, y)) {
+                                        if (herramienta == Herramienta::RECT_SUELO) crearLadrillo(x, y);
+                                        else crearBlock(x, y);
+                                    }
+                                }
+                            }
+                        }
+                        else {
+                            for (int i = (int)ladrillos.size() - 1; i >= 0; i--) {
+                                float lx = ladrillos[i].getPosition().x;
+                                float ly = ladrillos[i].getPosition().y;
+                                if (lx >= x1 && lx <= x2 && ly >= y1 && ly <= y2) ladrillos.erase(ladrillos.begin() + i);
+                            }
+                            for (int i = (int)ladrillosBlock.size() - 1; i >= 0; i--) {
+                                float lx = ladrillosBlock[i].getPosition().x;
+                                float ly = ladrillosBlock[i].getPosition().y;
+                                if (lx >= x1 && lx <= x2 && ly >= y1 && ly <= y2) ladrillosBlock.erase(ladrillosBlock.begin() + i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        float dt = reloj.restart().asSeconds();
+        if (dt > 0.016f) dt = 0.016f;
+
+        if (modo == Modo::EDITAR) {
+            float velCam = 500 * dt;
+            sf::Vector2i posPixel = sf::Mouse::getPosition(window);
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left)) {
+                vistaMundo.move({ -velCam, 0 });
+            }
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Right)) {
+                vistaMundo.move({ velCam, 0 });
+            }
+            if (posPixel.x > 780 && posPixel.x < 800) vistaMundo.move({ velCam, 0 });
+            if (posPixel.x < 20 && posPixel.x >= 0) vistaMundo.move({ -velCam, 0 });
+
+            auto c = vistaMundo.getCenter();
+            c.x = std::clamp(c.x, 400.f, mundoAncho - 400.f);
+            c.y = 300;
+            vistaMundo.setCenter(c);
+
+            sf::Vector2f posRaton = window.mapPixelToCoords(posPixel, vistaMundo);
+            sf::Vector2f posUI = window.mapPixelToCoords(posPixel, vistaUI);
+            bool encimaBoton = botonJugar.getGlobalBounds().contains(posUI) ||
+                botonMario.getGlobalBounds().contains(posUI) ||
+                botonRectSuelo.getGlobalBounds().contains(posUI) ||
+                botonRectBlock.getGlobalBounds().contains(posUI) ||
+                botonMeta.getGlobalBounds().contains(posUI);
+
+            if (arrastrandoRect) {
+                float gx = (int)(posRaton.x / tamBloque) * tamBloque;
+                float gy = (int)(posRaton.y / tamBloque) * tamBloque;
+                finRect = { gx, gy };
+                float x1 = std::min(inicioRect.x, finRect.x);
+                float y1 = std::min(inicioRect.y, finRect.y);
+                float w = std::abs(finRect.x - inicioRect.x) + tamBloque;
+                float h = std::abs(finRect.y - inicioRect.y) + tamBloque;
+                previewRect.setPosition({ x1, y1 });
+                previewRect.setSize({ w, h });
+            }
+
+            if (!arrastrandoRect && !encimaBoton && sf::Mouse::isButtonPressed(sf::Mouse::Button::Left)) {
+                if (herramienta == Herramienta::MARIO) {
+                    float gx = (int)(posRaton.x / tamBloque) * tamBloque;
+                    float gy = (int)(posRaton.y / tamBloque) * tamBloque;
+                    inicioManek = { gx + tamBloque / 2.f, gy + tamBloque };
+                    manek.setPosition(inicioManek);
+                }
+                // --- META ALINEADA AL PISO ---
+                if (herramienta == Herramienta::META) {
+                    float gx = (int)(posRaton.x / tamBloque) * tamBloque;
+                    float gy = (int)(posRaton.y / tamBloque) * tamBloque;
+                    float centroX = gx + tamBloque / 2.f;
+                    float sueloY = gy + tamBloque;
+                    for (auto& l : ladrillos) {
+                        float lx = l.getPosition().x;
+                        if (lx == gx) {
+                            float ly = l.getPosition().y;
+                            if (ly >= gy && ly < sueloY) {
+                                sueloY = ly;
+                            }
+                        }
+                    }
+                    for (auto& l : ladrillosBlock) {
+                        float lx = l.getPosition().x;
+                        if (lx == gx) {
+                            float ly = l.getPosition().y;
+                            if (ly >= gy && ly < sueloY) {
+                                sueloY = ly;
+                            }
+                        }
+                    }
+                    posMeta = { centroX, sueloY };
+                    actualizarMetaVisual();
+                }
+            }
+            manek.setTexture(frames[0]);
+            float mx = (int)(inicioManek.x / tamBloque) * tamBloque;
+            float my = (int)((inicioManek.y - 1) / tamBloque) * tamBloque;
+            marcadorInicio.setPosition({ mx, my });
+        }
+
+        if (modo == Modo::JUGAR && !ganado) {
+            float velocidadX = 0;
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)) {
+                velocidadX = -velocidadMov;
+                if (mirandoDerecha) mirandoDerecha = false;
+            }
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Right) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)) {
+                velocidadX = velocidadMov;
+                if (!mirandoDerecha) mirandoDerecha = true;
+            }
+            if (velocidadX != 0 && enSuelo) {
+                tiempoAcumulado += dt;
+                if (tiempoAcumulado > 0.15f) {
+                    tiempoAcumulado = 0;
+                    pie = !pie;
+                }
+                if (pie) manek.setTexture(frames[0]);
+                else manek.setTexture(frames[1]);
+            }
+            else {
+                manek.setTexture(frames[0]);
+                tiempoAcumulado = 0;
+                pie = false;
+            }
+            if (mirandoDerecha) manek.setScale({ 0.15f, 0.15f });
+            else manek.setScale({ -0.15f, 0.15f });
+            auto b = manek.getLocalBounds();
+            manek.setOrigin({ b.size.x / 2.f, b.size.y });
+
+            if ((sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Up)) && enSuelo) {
+                velocidadY = fuerzaSalto;
+                enSuelo = false;
+            }
+            velocidadY += gravedad * dt;
+            manek.move({ velocidadX * dt, 0 });
+            {
+                sf::FloatRect caja = manek.getGlobalBounds();
+                for (auto& ladrillo : ladrillos) {
+                    sf::FloatRect bloque = ladrillo.getGlobalBounds();
+                    if (caja.findIntersection(bloque)) {
+                        if (velocidadX > 0) manek.setPosition({ bloque.position.x - caja.size.x / 2.f, manek.getPosition().y });
+                        else if (velocidadX < 0) manek.setPosition({ bloque.position.x + bloque.size.x + caja.size.x / 2.f, manek.getPosition().y });
+                        caja = manek.getGlobalBounds();
+                    }
+                }
+                for (auto& ladrillo : ladrillosBlock) {
+                    sf::FloatRect bloque = ladrillo.getGlobalBounds();
+                    if (caja.findIntersection(bloque)) {
+                        if (velocidadX > 0) manek.setPosition({ bloque.position.x - caja.size.x / 2.f, manek.getPosition().y });
+                        else if (velocidadX < 0) manek.setPosition({ bloque.position.x + bloque.size.x + caja.size.x / 2.f, manek.getPosition().y });
+                        caja = manek.getGlobalBounds();
+                    }
+                }
+            }
+            manek.move({ 0, velocidadY * dt });
+            enSuelo = false;
+            {
+                sf::FloatRect caja = manek.getGlobalBounds();
+                for (auto& ladrillo : ladrillos) {
+                    sf::FloatRect bloque = ladrillo.getGlobalBounds();
+                    if (caja.findIntersection(bloque)) {
+                        if (velocidadY > 0) {
+                            manek.setPosition({ manek.getPosition().x, bloque.position.y });
+                            velocidadY = 0;
+                            enSuelo = true;
+                        }
+                        else if (velocidadY < 0) {
+                            manek.setPosition({ manek.getPosition().x, bloque.position.y + bloque.size.y + caja.size.y });
+                            velocidadY = 0;
+                        }
+                        caja = manek.getGlobalBounds();
+                    }
+                }
+                for (auto& ladrillo : ladrillosBlock) {
+                    sf::FloatRect bloque = ladrillo.getGlobalBounds();
+                    if (caja.findIntersection(bloque)) {
+                        if (velocidadY > 0) {
+                            manek.setPosition({ manek.getPosition().x, bloque.position.y });
+                            velocidadY = 0;
+                            enSuelo = true;
+                        }
+                        else if (velocidadY < 0) {
+                            manek.setPosition({ manek.getPosition().x, bloque.position.y + bloque.size.y + caja.size.y });
+                            velocidadY = 0;
+                        }
+                        caja = manek.getGlobalBounds();
+                    }
+                }
+            }
+            if (manek.getPosition().y > 650) {
+                manek.setPosition(inicioManek);
+                velocidadY = 0;
+            }
+            if (manek.getPosition().x < 0) manek.setPosition({ 0, manek.getPosition().y });
+            if (manek.getPosition().x > mundoAncho) manek.setPosition({ mundoAncho, manek.getPosition().y });
+
+            centrarCamaraEn(manek.getPosition().x);
+
+            sf::FloatRect cajaManek = manek.getGlobalBounds();
+            sf::FloatRect cajaMeta = metaSprite.getGlobalBounds();
+            if (cajaManek.findIntersection(cajaMeta)) {
+                ganado = true;
+            }
+        }
+
+        window.setView(vistaMundo);
+        window.clear(colorFondo);
+        if (modo == Modo::EDITAR) {
+            window.draw(rejillaChica);
+            for (auto& linea : rejillaGorda) window.draw(linea);
+            window.draw(marcadorInicio);
+        }
+        for (auto& ladrillo : ladrillos) window.draw(ladrillo);
+        for (auto& ladrillo : ladrillosBlock) window.draw(ladrillo);
+        if (modo == Modo::EDITAR && arrastrandoRect) window.draw(previewRect);
+
+        window.draw(metaSprite);
+
+        window.draw(manek);
+
+        window.setView(vistaUI);
+        window.draw(botonJugar);
+        window.draw(topJugar);
+        window.draw(rayasJugar);
+        if (tieneFuente) window.draw(textoJugar);
+
+        if (modo == Modo::EDITAR) {
+            window.draw(botonMario);
+            window.draw(topMario);
+            window.draw(rayasMario);
+            window.draw(iconoManek);
+
+            window.draw(botonRectSuelo);
+            window.draw(topRectSuelo);
+            window.draw(rayasRectSuelo);
+            window.draw(iconoRectSuelo);
+
+            window.draw(botonRectBlock);
+            window.draw(topRectBlock);
+            window.draw(rayasRectBlock);
+            window.draw(iconoBlock);
+
+            window.draw(botonMeta);
+            window.draw(topMeta);
+            window.draw(rayasMeta);
+            window.draw(iconoMeta);
+        }
+
+        if (ganado && tieneFuente) {
+            window.draw(fondoGanaste);
+            window.draw(textoGanaste);
+            window.draw(textoGanaste2);
+        }
+        window.display();
+    }
+}
